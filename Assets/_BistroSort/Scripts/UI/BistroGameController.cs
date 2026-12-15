@@ -110,6 +110,15 @@ namespace BistroSort.UI
             public Text Label;
         }
 
+        private sealed class SnapBackAnim
+        {
+            public int FromTrayId;
+            public int StartIndex;
+            public List<(DishType dish, Vector2 startPos, Vector2 endPos, Image img)> Items;
+            public float Elapsed;
+            public float Duration;
+        }
+
         private Canvas _rootCanvas;
         private CanvasScaler _canvasScaler;
         private BistroAudio _audio;
@@ -149,6 +158,7 @@ namespace BistroSort.UI
         private readonly List<ParticleAnim> _particles = new List<ParticleAnim>();
         private readonly List<ShockwaveAnim> _shockwaves = new List<ShockwaveAnim>();
         private readonly List<FloatingLabelAnim> _floatingLabels = new List<FloatingLabelAnim>();
+        private SnapBackAnim _snapBack;
 
         private Vector2? _downPos;
         private int? _downTrayId;
@@ -654,6 +664,19 @@ namespace BistroSort.UI
             foreach (var fl in _floatingLabels)
                 if (fl.Label != null) Destroy(fl.Label.gameObject);
             _floatingLabels.Clear();
+
+            ClearSnapBack(refresh: false);
+        }
+
+        private void ClearSnapBack(bool refresh)
+        {
+            if (_snapBack == null) return;
+            foreach (var it in _snapBack.Items)
+            {
+                if (it.img != null) Destroy(it.img.gameObject);
+            }
+            _snapBack = null;
+            if (refresh) RefreshBoardVisuals();
         }
 
         private void SaveSnapshot()
@@ -869,8 +892,8 @@ namespace BistroSort.UI
                 _trayPool.Add(tv);
             }
 
-            int dragFromId = _dragging.HasValue ? _dragging.Value.FromTrayId : -1;
-            int dragStartIdx = _dragging.HasValue ? _dragging.Value.StartIndex : 99;
+            int dragFromId = _dragging.HasValue ? _dragging.Value.FromTrayId : (_snapBack != null ? _snapBack.FromTrayId : -1);
+            int dragStartIdx = _dragging.HasValue ? _dragging.Value.StartIndex : (_snapBack != null ? _snapBack.StartIndex : 99);
             int selectedId = _selectedTrayId ?? -1;
 
             for (int i = 0; i < _trayPool.Count; i++)
@@ -1145,6 +1168,7 @@ namespace BistroSort.UI
 
         private void HandleUndo()
         {
+            ClearSnapBack(refresh: false);
             if (_history.Count == 0)
             {
                 ShowToast("Nothing to undo!", 1.2f);
@@ -1303,6 +1327,8 @@ namespace BistroSort.UI
         {
             if (_modals.CurrentModal != BistroModalController.ModalType.None) return;
 
+            ClearSnapBack(refresh: true);
+
             Vector2 pt = ScreenToFrameTopDown(eventData.position);
             if (pt.y < _layout.TopBarTotalH || pt.y > _frameH - _layout.BottomBarTotalH) return;
             _downPos = pt;
@@ -1392,14 +1418,57 @@ namespace BistroSort.UI
 
                 if (targetIdx >= 0 && _layout.Trays[targetIdx].Tray.Id != drag.FromTrayId)
                 {
-                    PerformMove(drag.FromTrayId, _layout.Trays[targetIdx].Tray.Id);
+                    if (!PerformMove(drag.FromTrayId, _layout.Trays[targetIdx].Tray.Id))
+                    {
+                        _selectedTrayId = null;
+                        StartSnapBack(drag);
+                    }
                 }
                 else
                 {
-                    RefreshBoardVisuals();
+                    StartSnapBack(drag);
                 }
             }
             _downTrayId = null;
+        }
+
+        private void StartSnapBack(DragSession drag)
+        {
+            ClearSnapBack(refresh: false);
+
+            int srcIdx = _layout.Trays.FindIndex(t => t.Tray.Id == drag.FromTrayId);
+            if (srcIdx < 0)
+            {
+                RefreshBoardVisuals();
+                return;
+            }
+
+            var srcLayout = _layout.Trays[srcIdx];
+            float iconSize = _layout.ItemRadius * 2.85f;
+            float stepY = _layout.ItemRadius * 1.92f;
+            var animItems = new List<(DishType, Vector2, Vector2, Image)>(drag.Items.Count);
+
+            for (int i = 0; i < drag.Items.Count; i++)
+            {
+                Vector2 startPos = new Vector2(drag.X, drag.Y + i * stepY);
+                int slotIdx = drag.StartIndex + i;
+                Vector2 endPos = slotIdx < srcLayout.Slots.Length ? srcLayout.Slots[slotIdx] : new Vector2(srcLayout.Cx, srcLayout.BottomY);
+
+                var img = BistroUiFactory.CreateImage($"SnapBack_{i}", _dragLayer, _sprites.GetDishSprite(drag.Items[i].Dish, false), Color.white);
+                BistroUiFactory.SetTopCenter(img.rectTransform, startPos.x, startPos.y, iconSize * 1.09f, iconSize * 1.09f);
+                animItems.Add((drag.Items[i].Dish, startPos, endPos, img));
+            }
+
+            _snapBack = new SnapBackAnim
+            {
+                FromTrayId = drag.FromTrayId,
+                StartIndex = drag.StartIndex,
+                Items = animItems,
+                Elapsed = 0f,
+                Duration = 0.16f
+            };
+
+            RefreshBoardVisuals();
         }
 
         // =====================================================================
@@ -1631,6 +1700,27 @@ namespace BistroSort.UI
                 int tid = _layout.Trays[i].Tray.Id;
                 _shakeTimers.TryGetValue(tid, out float st);
                 _trayPool[i].TickAnimation(dt, _time, st);
+            }
+
+            // Snap-back animation when dropped on invalid tray or empty space
+            if (_snapBack != null)
+            {
+                _snapBack.Elapsed += dt;
+                float t = Mathf.Clamp01(_snapBack.Elapsed / _snapBack.Duration);
+                float ease = 1f - Mathf.Pow(1f - t, 3f);
+                float iconSize = _layout.ItemRadius * 2.85f * Mathf.Lerp(1.09f, 1.0f, ease);
+
+                for (int i = 0; i < _snapBack.Items.Count; i++)
+                {
+                    var item = _snapBack.Items[i];
+                    Vector2 pos = Vector2.Lerp(item.startPos, item.endPos, ease);
+                    BistroUiFactory.SetTopCenter(item.img.rectTransform, pos.x, pos.y, iconSize, iconSize);
+                }
+
+                if (t >= 1f)
+                {
+                    ClearSnapBack(refresh: true);
+                }
             }
 
             // Flying Orders + Sparkle Trail
