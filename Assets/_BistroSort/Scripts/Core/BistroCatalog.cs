@@ -8,6 +8,15 @@ namespace BistroSort.Core
         public const int TotalLevels = 30;
         public const int TrayCapacity = 4;
 
+        public static float GetCustomerPatienceSeconds(int levelNum)
+        {
+            var spec = LevelSpecs[(levelNum - 1) % LevelSpecs.Length];
+            if (levelNum <= 5) return 55f;
+            if (levelNum <= 12) return spec.Dishes.Length >= 5 ? 65f : 60f;
+            if (levelNum <= 20) return spec.Locks.Length >= 3 ? 75f : 70f;
+            return spec.Dishes.Length >= 7 ? 75f : 65f;
+        }
+
         private static Color Hex(string hex)
         {
             if (string.IsNullOrEmpty(hex)) return Color.white;

@@ -180,5 +180,32 @@ namespace BistroSort.Tests
             Assert.IsFalse(trays[0].Items[1].Mystery);
             Assert.IsTrue(trays[1].Items[0].Mystery);
         }
+
+        [Test]
+        public void CustomerOrders_HavePositivePatienceTimersAndClonePreservesThem()
+        {
+            for (int lvl = 1; lvl <= BistroCatalog.TotalLevels; lvl++)
+            {
+                var data = BistroLevelGenerator.BuildLevel(lvl);
+                foreach (var cust in data.CustomerQueue)
+                {
+                    Assert.Greater(cust.MaxTime, 0f, $"Level {lvl} customer missing MaxTime.");
+                    Assert.AreEqual(cust.MaxTime, cust.TimeRemaining, $"Level {lvl} customer TimeRemaining mismatch.");
+                }
+            }
+
+            var original = new CustomerOrderState
+            {
+                Id = 3,
+                Dish = DishType.Ramen,
+                CustomerPresetIndex = 2,
+                Served = false,
+                MaxTime = 60f,
+                TimeRemaining = 14.5f
+            };
+            var clone = original.Clone();
+            Assert.AreEqual(60f, clone.MaxTime);
+            Assert.AreEqual(14.5f, clone.TimeRemaining);
+        }
     }
 }

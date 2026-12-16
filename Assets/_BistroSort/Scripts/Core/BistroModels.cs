@@ -102,6 +102,8 @@ namespace BistroSort.Core
         public DishType Dish;
         public int CustomerPresetIndex;
         public bool Served;
+        public float MaxTime;
+        public float TimeRemaining;
 
         public CustomerOrderState Clone()
         {
@@ -110,7 +112,9 @@ namespace BistroSort.Core
                 Id = Id,
                 Dish = Dish,
                 CustomerPresetIndex = CustomerPresetIndex,
-                Served = Served
+                Served = Served,
+                MaxTime = MaxTime,
+                TimeRemaining = TimeRemaining
             };
         }
     }

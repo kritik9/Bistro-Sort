@@ -15,7 +15,7 @@ namespace BistroSort.UI
         private const float BaseWidth = 450f;
         private const float BaseHeight = 800f;
         private const float TopBarContentH = 60f;
-        private const float CounterH = 144f;
+        private const float CounterH = 150f;
         private const float BottomBarContentH = 80f;
 
         private struct TrayLayout
@@ -164,6 +164,8 @@ namespace BistroSort.UI
         private int? _downTrayId;
         private float _time;
         private float _toastTimer;
+        private bool _levelFailed;
+        private int _lastTickSec = -1;
         private LayoutFrame _layout;
 
         // UI Containers
@@ -612,6 +614,7 @@ namespace BistroSort.UI
         // =====================================================================
         private void StartLevel(int num)
         {
+            StopAllCoroutines();
             int lvlNum = Mathf.Clamp(num, 1, BistroCatalog.TotalLevels);
             var data = BistroLevelGenerator.BuildLevel(lvlNum);
 
@@ -625,6 +628,8 @@ namespace BistroSort.UI
             _dragging = null;
             _selectedTrayId = null;
             _hint = null;
+            _levelFailed = false;
+            _lastTickSec = -1;
             _shakeTimers.Clear();
             _glowTimers.Clear();
 
@@ -1140,7 +1145,7 @@ namespace BistroSort.UI
         private IEnumerator TriggerVictoryDelayed()
         {
             yield return new WaitForSeconds(0.55f);
-            if (CountRemainingOrders() == 0 && _modals.CurrentModal == BistroModalController.ModalType.None)
+            if (!_levelFailed && CountRemainingOrders() == 0 && _modals.CurrentModal == BistroModalController.ModalType.None)
             {
                 _audio.PlayVictory();
                 SpawnConfetti();
@@ -1157,13 +1162,33 @@ namespace BistroSort.UI
         private IEnumerator TriggerDeadlockDelayed()
         {
             yield return new WaitForSeconds(0.42f);
-            if (!BistroSolver.FindAnyLegalMove(_trays).HasValue &&
+            if (!_levelFailed &&
+                !BistroSolver.FindAnyLegalMove(_trays).HasValue &&
                 CountRemainingOrders() > 0 &&
                 _modals.CurrentModal == BistroModalController.ModalType.None)
             {
                 _audio.PlayDeadlock();
                 _modals.ShowDeadlock(_extraPrepAdded);
             }
+        }
+
+        private void TriggerLevelFailed(CustomerOrderState timedOutOrder, CustomerSlotLayout slot)
+        {
+            if (_levelFailed) return;
+            _levelFailed = true;
+            StopAllCoroutines();
+
+            _dragging = null;
+            _selectedTrayId = null;
+            _hint = null;
+            _downTrayId = null;
+            ClearSnapBack(refresh: false);
+            RefreshBoardVisuals();
+
+            _audio.PlayLevelFailed();
+            SpawnShockwaveRing(slot.X, slot.WorldY - 12f, BistroUiFactory.Hex("#E03131"), 110f, 0.45f);
+            SpawnFloatingLabel("TIME'S UP!", slot.X, slot.WorldY - 56f, BistroUiFactory.Hex("#DC2626"), 1.3f);
+            _modals.ShowFailed(_levelNum, timedOutOrder.Dish);
         }
 
         private void HandleUndo()
@@ -1622,9 +1647,15 @@ namespace BistroSort.UI
             var kb = Keyboard.current;
             if (kb != null)
             {
-                if (kb.zKey.wasPressedThisFrame) HandleUndo();
-                else if (kb.hKey.wasPressedThisFrame) HandleHint();
-                else if (kb.rKey.wasPressedThisFrame) StartLevel(_levelNum);
+                if (kb.rKey.wasPressedThisFrame)
+                {
+                    StartLevel(_levelNum);
+                }
+                else if (_modals.CurrentModal == BistroModalController.ModalType.None)
+                {
+                    if (kb.zKey.wasPressedThisFrame) HandleUndo();
+                    else if (kb.hKey.wasPressedThisFrame) HandleHint();
+                }
             }
 
             // Toast
@@ -1690,11 +1721,53 @@ namespace BistroSort.UI
                 RefreshBoardVisuals();
             }
 
-            // Customers & Trays frame animations
+            // Customers & Trays frame animations + Customer Patience Timers
+            bool timersActive = !_levelFailed && _modals.CurrentModal == BistroModalController.ModalType.None && CountRemainingOrders() > 0;
+            float minUrgentRemaining = float.MaxValue;
+            CustomerOrderState timedOutOrder = null;
+            CustomerSlotLayout timedOutSlot = default;
+
             for (int i = 0; i < _layout.Customers.Count && i < _customerPool.Count; i++)
             {
+                var slot = _layout.Customers[i];
+                var order = slot.Order;
+
+                if (timersActive && !order.Served && order.MaxTime > 0f)
+                {
+                    order.TimeRemaining = Mathf.Max(0f, order.TimeRemaining - dt);
+                    _customerPool[i].UpdateTimerDisplay(order.TimeRemaining, order.MaxTime);
+                    if (order.TimeRemaining < minUrgentRemaining)
+                    {
+                        minUrgentRemaining = order.TimeRemaining;
+                    }
+                    if (order.TimeRemaining <= 0f && timedOutOrder == null)
+                    {
+                        timedOutOrder = order;
+                        timedOutSlot = slot;
+                    }
+                }
+
                 _customerPool[i].TickAnimation(_time);
             }
+
+            if (timedOutOrder != null)
+            {
+                TriggerLevelFailed(timedOutOrder, timedOutSlot);
+            }
+            else if (timersActive && minUrgentRemaining > 0f && minUrgentRemaining <= 5f)
+            {
+                int sec = Mathf.CeilToInt(minUrgentRemaining);
+                if (sec != _lastTickSec)
+                {
+                    _lastTickSec = sec;
+                    _audio.PlayTimerTick();
+                }
+            }
+            else
+            {
+                _lastTickSec = -1;
+            }
+
             for (int i = 0; i < _layout.Trays.Count && i < _trayPool.Count; i++)
             {
                 int tid = _layout.Trays[i].Tray.Id;

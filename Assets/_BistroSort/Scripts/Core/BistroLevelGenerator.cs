@@ -47,6 +47,7 @@ namespace BistroSort.Core
             var spec = specs[(levelNum - 1) % specs.Length];
             var rng = new LcgRng(unchecked(levelNum * 97531 + 2026));
 
+            float patience = BistroCatalog.GetCustomerPatienceSeconds(levelNum);
             var customerQueue = new List<CustomerOrderState>(spec.Dishes.Length);
             for (int idx = 0; idx < spec.Dishes.Length; idx++)
             {
@@ -55,7 +56,9 @@ namespace BistroSort.Core
                     Id = idx,
                     Dish = spec.Dishes[idx],
                     CustomerPresetIndex = (levelNum + idx * 3) % BistroCatalog.Customers.Length,
-                    Served = false
+                    Served = false,
+                    MaxTime = patience,
+                    TimeRemaining = patience
                 });
             }
 

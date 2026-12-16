@@ -13,6 +13,7 @@ namespace BistroSort.UI
         {
             None,
             Victory,
+            Failed,
             Deadlock,
             Levels,
             HowTo
@@ -82,6 +83,48 @@ namespace BistroSort.UI
 
             var btnTxt = BistroUiFactory.CreateText("Label", btn.transform, label, 16, Color.white);
             BistroUiFactory.Stretch(btnTxt.rectTransform);
+        }
+
+        public void ShowFailed(int levelNum, DishType timedOutDish)
+        {
+            CurrentModal = ModalType.Failed;
+            RebuildCard(372f, 275f);
+
+            var badge = BistroUiFactory.CreateImage("FailedIcon", _card, _sprites.FailedTimerIcon, Color.white);
+            AddDynamic(badge.gameObject);
+            SetCardPos(badge.rectTransform, 0f, 52f, 96f, 64f);
+
+            var title = BistroUiFactory.CreateText("Title", _card, $"Shift {levelNum} Failed!", 24, BistroUiFactory.Hex("#DC2626"));
+            AddDynamic(title.gameObject);
+            SetCardPos(title.rectTransform, 0f, 102f, 340f, 34f);
+
+            string dishName = BistroCatalog.Dishes[timedOutDish].DisplayName;
+            var sub = BistroUiFactory.CreateText("Sub", _card, $"The {dishName} order timed out!", 14, BistroUiFactory.Hex("#7C5332"), FontStyle.Bold);
+            AddDynamic(sub.gameObject);
+            SetCardPos(sub.rectTransform, 0f, 136f, 330f, 26f);
+
+            const float bW = 160f;
+            const float bH = 46f;
+
+            var retryBtn = BistroUiFactory.CreateRoundedButton(
+                "RetryBtn", _card, _sprites.RoundedRectWhite, _sprites.RoundedCardBorder,
+                BistroUiFactory.Hex("#E03131"), BistroUiFactory.Hex("#9B1C1C"), out _, out _);
+            AddDynamic(retryBtn.gameObject);
+            SetCardPos(retryBtn.GetComponent<RectTransform>(), -88f, 228f, bW, bH);
+            retryBtn.onClick.AddListener(() => _onAction?.Invoke("restart"));
+
+            var retryTxt = BistroUiFactory.CreateText("Label", retryBtn.transform, "Retry Shift", 14, Color.white);
+            BistroUiFactory.Stretch(retryTxt.rectTransform);
+
+            var levelsBtn = BistroUiFactory.CreateRoundedButton(
+                "LevelsModalBtn", _card, _sprites.RoundedRectWhite, null,
+                BistroUiFactory.Hex("#F59E0B"), Color.clear, out _, out _);
+            AddDynamic(levelsBtn.gameObject);
+            SetCardPos(levelsBtn.GetComponent<RectTransform>(), 88f, 228f, bW, bH);
+            levelsBtn.onClick.AddListener(() => _onAction?.Invoke("levels"));
+
+            var lvlTxt = BistroUiFactory.CreateText("Label", levelsBtn.transform, "Select Shift", 14, Color.white);
+            BistroUiFactory.Stretch(lvlTxt.rectTransform);
         }
 
         public void ShowDeadlock(bool extraPrepAdded)
@@ -205,7 +248,7 @@ namespace BistroSort.UI
             {
                 (_sprites.GetDishSprite(DishType.Pizza, false), "Drag or tap a food item (or matching group) from the open bottom of any vertical tray."),
                 (_sprites.PrepTrayIcon, "Place items onto an empty tray or onto a matching food item with free space."),
-                (_sprites.VictoryBadgeIcon, "Sort 4 matching dishes onto their MATCHING COLORED SERVING TRAY to serve the customer!"),
+                (_sprites.VictoryBadgeIcon, "Sort 4 matching dishes onto their MATCHING COLORED SERVING TRAY before their timer runs out!"),
                 (_sprites.ClocheSprite, "Silver Cloches (?) open when front dishes move. VIP Trays unlock as orders finish.")
             };
 

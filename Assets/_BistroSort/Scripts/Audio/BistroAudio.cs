@@ -175,6 +175,24 @@ namespace BistroSort.Audio
             });
         }
 
+        public void PlayTimerTick()
+        {
+            PlayClip("timerTick", new[]
+            {
+                new ToneSpec { StartFreq = 880f, EndFreq = 720f, Duration = 0.04f, Wave = WaveType.Sine, Volume = 0.12f, Delay = 0f }
+            });
+        }
+
+        public void PlayLevelFailed()
+        {
+            PlayClip("levelFailed", new[]
+            {
+                new ToneSpec { StartFreq = 392.00f, EndFreq = 369.99f, Duration = 0.18f, Wave = WaveType.Triangle, Volume = 0.26f, Delay = 0f },
+                new ToneSpec { StartFreq = 329.63f, EndFreq = 311.13f, Duration = 0.18f, Wave = WaveType.Triangle, Volume = 0.26f, Delay = 0.15f },
+                new ToneSpec { StartFreq = 261.63f, EndFreq = 196.00f, Duration = 0.36f, Wave = WaveType.Triangle, Volume = 0.28f, Delay = 0.30f }
+            });
+        }
+
         public void PlayVictory()
         {
             float[] notes = { 523.25f, 659.25f, 783.99f, 1046.5f, 1318.5f, 1567.98f };

@@ -35,6 +35,7 @@ namespace BistroSort.Rendering
 
         // Crisp HUD & Modal Vector Icons (no OS emoji font dependency)
         public Sprite LockIcon { get; private set; }
+        public Sprite MiniClockIcon { get; private set; }
         public Sprite SoundOnIcon { get; private set; }
         public Sprite SoundOffIcon { get; private set; }
         public Sprite UndoIcon { get; private set; }
@@ -43,6 +44,7 @@ namespace BistroSort.Rendering
         public Sprite RestartIcon { get; private set; }
         public Sprite VictoryBadgeIcon { get; private set; }
         public Sprite DeadlockBadgeIcon { get; private set; }
+        public Sprite FailedTimerIcon { get; private set; }
         public Sprite HeartSprite { get; private set; }
 
         public BistroVectorSprites()
@@ -412,6 +414,22 @@ namespace BistroSort.Rendering
                 c.FillRect(22.7f, 28f, 2.6f, 5f, Hex("#FACC15"));
             });
 
+            MiniClockIcon = RenderCanvas(48, 48, c =>
+            {
+                Color ink = Hex("#3D291A");
+                // Tiny top alarm ears + button
+                c.FillCircle(13, 12, 4.5f, ink);
+                c.FillCircle(35, 12, 4.5f, ink);
+                c.FillRect(22, 6, 4, 5, ink);
+                // Clock face
+                c.FillCircle(24, 26, 15.5f, Color.white);
+                c.StrokeCircle(24, 26, 15.5f, ink, 3.6f);
+                // Hands (12 o'clock and ~2 o'clock)
+                c.DrawLine(24, 26, 24, 16, ink, 3.0f);
+                c.DrawLine(24, 26, 31, 29, Hex("#E03131"), 2.8f);
+                c.FillCircle(24, 26, 2.3f, ink);
+            });
+
             SoundOnIcon = RenderCanvas(48, 48, c =>
             {
                 Color ink = Hex("#4A301B");
@@ -503,6 +521,22 @@ namespace BistroSort.Rendering
                 // Flame
                 c.FillCircle(68, 26, 9f, Hex("#EF4444"));
                 c.FillCircle(68, 28, 5.5f, Hex("#FACC15"));
+            });
+
+            FailedTimerIcon = RenderCanvas(96, 64, c =>
+            {
+                // Red alarm clock badge
+                Color dark = Hex("#7F1D1D");
+                Color red = Hex("#E03131");
+                c.FillCircle(33, 18, 8f, red);
+                c.StrokeCircle(33, 18, 8f, dark, 2.2f);
+                c.FillCircle(63, 18, 8f, red);
+                c.StrokeCircle(63, 18, 8f, dark, 2.2f);
+                c.FillCircle(48, 35, 20f, red);
+                c.StrokeCircle(48, 35, 20f, dark, 2.6f);
+                c.FillCircle(48, 35, 15f, Hex("#FFFDF9"));
+                c.DrawLine(48, 35, 48, 25, dark, 3.0f);
+                c.DrawLine(48, 35, 55, 38, red, 2.6f);
             });
         }
 
