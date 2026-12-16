@@ -12,6 +12,7 @@ namespace BistroSort.UI
         private const float TimerBaseLocalY = 64f;
 
         private RectTransform _rt;
+        private CanvasGroup _canvasGroup;
         private Image _portraitImg;
         private RectTransform _portraitRt;
         private Image _bubbleBg;
@@ -37,15 +38,23 @@ namespace BistroSort.UI
 
         private BistroVectorSprites _sprites;
         private int _presetIndex;
-        private int _customerId;
+        private int _customerId = -1;
         private bool _celebrating;
+        private float _exitTimer;
+        private float _exitDuration;
         private float _lastUrgencyRatio = 1f;
         private int _lastSecs = 99;
+
+        private float _currentCx;
+        private float _targetCx;
+        private float _cyLocalDown;
+        private bool _hasPos;
 
         public void Initialize(BistroVectorSprites sprites)
         {
             _sprites = sprites;
             _rt = GetComponent<RectTransform>();
+            _canvasGroup = gameObject.AddComponent<CanvasGroup>();
 
             // Customer portrait resting cleanly above the oak counter shelf
             _portraitImg = BistroUiFactory.CreateImage("Portrait", _rt, null, Color.white, Image.Type.Simple, false);
@@ -116,22 +125,22 @@ namespace BistroSort.UI
             _timerUrgentGlow = BistroUiFactory.CreateImage("UrgentGlow", _timerRootRt, sprites.PillWhite, new Color(239f / 255f, 68f / 255f, 68f / 255f, 0f), Image.Type.Sliced, false);
             _timerUrgentGlow.rectTransform.anchorMin = new Vector2(0f, 0.5f);
             _timerUrgentGlow.rectTransform.anchorMax = new Vector2(1f, 0.5f);
-            _timerUrgentGlow.rectTransform.sizeDelta = new Vector2(4f, 20f);
+            _timerUrgentGlow.rectTransform.sizeDelta = new Vector2(4f, 21f);
             _timerUrgentGlow.rectTransform.anchoredPosition = new Vector2(2f, 0f);
 
             // Soft drop shadow under pill
             var shadow = BistroUiFactory.CreateImage("TimerShadow", _timerRootRt, sprites.PillWhite, new Color(61f / 255f, 41f / 255f, 26f / 255f, 0.14f), Image.Type.Sliced, false);
             shadow.rectTransform.anchorMin = new Vector2(0f, 0.5f);
             shadow.rectTransform.anchorMax = new Vector2(1f, 0.5f);
-            shadow.rectTransform.offsetMin = new Vector2(8f, -9f);
-            shadow.rectTransform.offsetMax = new Vector2(-1f, 6f);
+            shadow.rectTransform.offsetMin = new Vector2(8f, -9.5f);
+            shadow.rectTransform.offsetMax = new Vector2(-1f, 6.5f);
 
             // Cream outer capsule + border
             _timerPillBg = BistroUiFactory.CreateImage("TimerPill", _timerRootRt, sprites.PillWhite, BistroUiFactory.Hex("#FFFDF9"), Image.Type.Sliced, false);
             var pillRt = _timerPillBg.rectTransform;
             pillRt.anchorMin = new Vector2(0f, 0.5f);
             pillRt.anchorMax = new Vector2(1f, 0.5f);
-            pillRt.sizeDelta = new Vector2(-9f, 15f);
+            pillRt.sizeDelta = new Vector2(-9f, 16f);
             pillRt.anchoredPosition = new Vector2(4.5f, 0f);
 
             _timerPillBorder = BistroUiFactory.CreateImage("TimerPillBorder", pillRt, sprites.PillBorder, BistroUiFactory.Hex("#C89E72"), Image.Type.Sliced, false);
@@ -166,15 +175,15 @@ namespace BistroSort.UI
             gloss.rectTransform.offsetMin = Vector2.zero;
             gloss.rectTransform.offsetMax = Vector2.zero;
 
-            // Crisp countdown text overlaid inside the pill
-            _timerText = BistroUiFactory.CreateText("TimerText", pillRt, "55s", 10, Color.white, FontStyle.Bold, TextAnchor.MiddleCenter);
+            // Crisp countdown text centered nicely inside the pill right of the clock badge
+            _timerText = BistroUiFactory.CreateText("TimerText", pillRt, "55s", 9, Color.white, FontStyle.Bold, TextAnchor.MiddleCenter);
             _timerText.rectTransform.anchorMin = Vector2.zero;
             _timerText.rectTransform.anchorMax = Vector2.one;
-            _timerText.rectTransform.offsetMin = new Vector2(6f, 0f);
-            _timerText.rectTransform.offsetMax = new Vector2(-2f, 0f);
+            _timerText.rectTransform.offsetMin = new Vector2(9f, 0.5f);
+            _timerText.rectTransform.offsetMax = new Vector2(-2f, -0.5f);
             var textOutline = _timerText.gameObject.AddComponent<Outline>();
             textOutline.effectColor = new Color(45f / 255f, 27f / 255f, 16f / 255f, 0.85f);
-            textOutline.effectDistance = new Vector2(1.0f, -1.0f);
+            textOutline.effectDistance = new Vector2(0.9f, -0.9f);
 
             // Left Mini Clock Badge overlapping left edge of the pill
             var badgeBg = BistroUiFactory.CreateImage("ClockBadge", _timerRootRt, sprites.CircleWhite, BistroUiFactory.Hex("#16A34A"), Image.Type.Simple, false);
@@ -190,13 +199,37 @@ namespace BistroSort.UI
             BistroUiFactory.Stretch(clockImg.rectTransform, 1.2f, 1.2f);
         }
 
-        public void Bind(CustomerOrderState order, float cx, float cyLocalDown, float seatW, int pips, bool celebrating)
+        public int BoundCustomerId => _customerId;
+        public float CurrentCx => _currentCx;
+
+        public void ResetPositionTracking()
+        {
+            _customerId = -1;
+            _hasPos = false;
+        }
+
+        public void Bind(CustomerOrderState order, float cx, float cyLocalDown, float seatW, int pips, float? startX = null)
         {
             _presetIndex = order.CustomerPresetIndex;
             _customerId = order.Id;
-            _celebrating = celebrating;
+            _celebrating = order.Served && order.ExitTimer > 0f;
+            _exitTimer = order.ExitTimer;
+            _exitDuration = order.ExitDuration > 0f ? order.ExitDuration : 0.75f;
+            _cyLocalDown = cyLocalDown;
+            _targetCx = cx;
 
-            BistroUiFactory.SetTopCenter(_rt, cx, cyLocalDown, Mathf.Max(80f, seatW), 116f);
+            if (startX.HasValue)
+            {
+                _currentCx = startX.Value;
+                _hasPos = true;
+            }
+            else if (!_hasPos)
+            {
+                _currentCx = cx;
+                _hasPos = true;
+            }
+
+            BistroUiFactory.SetTopCenter(_rt, _currentCx, _cyLocalDown, Mathf.Max(80f, seatW), 116f);
 
             float bubbleW = Mathf.Clamp(seatW - 8f, 68f, 76f);
             _bubbleBg.rectTransform.sizeDelta = new Vector2(bubbleW, 44f);
@@ -207,7 +240,7 @@ namespace BistroSort.UI
             _timerFillBarRt.sizeDelta = new Vector2(trackW, 0f);
 
             var theme = BistroCatalog.Dishes[order.Dish];
-            _portraitImg.sprite = _sprites.GetCustomerSprite(_presetIndex, celebrating);
+            _portraitImg.sprite = _sprites.GetCustomerSprite(_presetIndex, _celebrating);
             _bubbleBorder.color = theme.TrayBorder;
             _dishIcon.sprite = _sprites.GetDishSprite(order.Dish, false);
             _countText.color = theme.TrayHeader;
@@ -215,13 +248,19 @@ namespace BistroSort.UI
             Color emptyPip = BistroUiFactory.Hex("#E2E8F0");
             for (int p = 0; p < 4; p++)
             {
-                _pips[p].color = (p < pips || celebrating) ? theme.TrayHeader : emptyPip;
+                _pips[p].color = (p < pips || _celebrating) ? theme.TrayHeader : emptyPip;
             }
 
-            _timerRoot.SetActive(!celebrating && order.MaxTime > 0f);
-            if (!celebrating && order.MaxTime > 0f)
+            _timerRoot.SetActive(!_celebrating && order.MaxTime > 0f);
+            if (!_celebrating && order.MaxTime > 0f)
             {
                 UpdateTimerDisplay(order.TimeRemaining, order.MaxTime);
+            }
+
+            if (!_celebrating)
+            {
+                _canvasGroup.alpha = 1f;
+                _rt.localScale = Vector3.one;
             }
         }
 
@@ -272,13 +311,50 @@ namespace BistroSort.UI
             _timerPillBorder.color = borderColor;
         }
 
-        public void TickAnimation(float time)
+        public void TickAnimation(float dt, float time, float exitTimer)
         {
+            // Smooth horizontal glide into updated seat position
+            if (_hasPos && Mathf.Abs(_currentCx - _targetCx) > 0.1f)
+            {
+                _currentCx = Mathf.Lerp(_currentCx, _targetCx, 1f - Mathf.Exp(-14f * dt));
+                _rt.anchoredPosition = new Vector2(_currentCx, -_cyLocalDown);
+            }
+            else if (_hasPos)
+            {
+                _currentCx = _targetCx;
+                _rt.anchoredPosition = new Vector2(_currentCx, -_cyLocalDown);
+            }
+
+            _exitTimer = exitTimer;
+
             float bobDown = _celebrating
                 ? -8f + Mathf.Sin(time * 18f) * 4f
                 : Mathf.Sin(time * 2.8f + _customerId) * 1.5f;
 
             _portraitRt.anchoredPosition = new Vector2(0f, PortraitBaseLocalY - bobDown);
+
+            if (_celebrating)
+            {
+                // Celebrate in-seat first, then cleanly fade & shrink out in final 0.25s without intersecting neighbors
+                const float fadeOutWindow = 0.25f;
+                if (_exitTimer <= fadeOutWindow)
+                {
+                    float t = Mathf.Clamp01(_exitTimer / fadeOutWindow);
+                    _canvasGroup.alpha = t;
+                    float sc = Mathf.Lerp(0.84f, 1.0f, t);
+                    _rt.localScale = new Vector3(sc, sc, 1f);
+                }
+                else
+                {
+                    _canvasGroup.alpha = 1f;
+                    _rt.localScale = Vector3.one;
+                }
+            }
+            else
+            {
+                _canvasGroup.alpha = 1f;
+                _rt.localScale = Vector3.one;
+            }
 
             bool urgent = !_celebrating && _timerRoot.activeSelf && (_lastSecs <= 10 || _lastUrgencyRatio <= 0.25f);
             if (urgent)

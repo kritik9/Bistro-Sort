@@ -104,6 +104,8 @@ namespace BistroSort.Core
         public bool Served;
         public float MaxTime;
         public float TimeRemaining;
+        public float ExitTimer;
+        public float ExitDuration;
 
         public CustomerOrderState Clone()
         {
@@ -114,7 +116,9 @@ namespace BistroSort.Core
                 CustomerPresetIndex = CustomerPresetIndex,
                 Served = Served,
                 MaxTime = MaxTime,
-                TimeRemaining = TimeRemaining
+                TimeRemaining = TimeRemaining,
+                ExitTimer = ExitTimer,
+                ExitDuration = ExitDuration
             };
         }
     }

@@ -77,12 +77,6 @@ namespace BistroSort.UI
             public float TrailAccum;
         }
 
-        private sealed class HappyCustomerAnim
-        {
-            public BistroCustomerView View;
-            public float Timer;
-        }
-
         private sealed class ParticleAnim
         {
             public Vector2 Pos;
@@ -154,7 +148,6 @@ namespace BistroSort.UI
         private readonly Dictionary<int, float> _shakeTimers = new Dictionary<int, float>();
         private readonly Dictionary<int, float> _glowTimers = new Dictionary<int, float>();
         private readonly List<FlyingOrderAnim> _flyingOrders = new List<FlyingOrderAnim>();
-        private readonly List<HappyCustomerAnim> _happyCustomers = new List<HappyCustomerAnim>();
         private readonly List<ParticleAnim> _particles = new List<ParticleAnim>();
         private readonly List<ShockwaveAnim> _shockwaves = new List<ShockwaveAnim>();
         private readonly List<FloatingLabelAnim> _floatingLabels = new List<FloatingLabelAnim>();
@@ -645,7 +638,11 @@ namespace BistroSort.UI
             else if (lvlNum == 13) ShowToast("VIP Reserved Trays unlock as orders are served!", 3.4f);
             else if (lvlNum == 21) ShowToast("Dinner Rush! Multi-wave orders & tight prep space!", 3.4f);
 
-            RefreshBoardVisuals();
+            for (int i = 0; i < _customerPool.Count; i++)
+            {
+                _customerPool[i].ResetPositionTracking();
+            }
+            RefreshBoardVisuals(snapCustomerPositions: true);
         }
 
         private void ClearRuntimeAnimations()
@@ -653,10 +650,6 @@ namespace BistroSort.UI
             foreach (var f in _flyingOrders)
                 foreach (var it in f.Items) if (it.img != null) Destroy(it.img.gameObject);
             _flyingOrders.Clear();
-
-            foreach (var hc in _happyCustomers)
-                if (hc.View != null) Destroy(hc.View.gameObject);
-            _happyCustomers.Clear();
 
             foreach (var p in _particles)
                 if (p.Img != null) Destroy(p.Img.gameObject);
@@ -765,14 +758,22 @@ namespace BistroSort.UI
                 });
             }
 
-            var unserved = new List<CustomerOrderState>();
+            var counterActive = new List<CustomerOrderState>();
+            int totalUnserved = 0;
             for (int i = 0; i < _customerQueue.Count; i++)
             {
-                if (!_customerQueue[i].Served) unserved.Add(_customerQueue[i]);
+                var c = _customerQueue[i];
+                if (!c.Served) totalUnserved++;
+                if (!c.Served || c.ExitTimer > 0f) counterActive.Add(c);
             }
 
-            int visibleCount = Mathf.Min(_counterSeats, unserved.Count);
-            int waitingWaveCount = Mathf.Max(0, unserved.Count - visibleCount);
+            int visibleCount = Mathf.Min(_counterSeats, counterActive.Count);
+            int unservedVisible = 0;
+            for (int i = 0; i < visibleCount; i++)
+            {
+                if (!counterActive[i].Served) unservedVisible++;
+            }
+            int waitingWaveCount = Mathf.Max(0, totalUnserved - unservedVisible);
             int seatCount = Mathf.Max(1, visibleCount);
             float usableCounterW = W - 20f - _safeLeft - _safeRight;
             float seatW = usableCounterW / seatCount;
@@ -783,7 +784,7 @@ namespace BistroSort.UI
             var customerSlots = new List<CustomerSlotLayout>(visibleCount);
             for (int idx = 0; idx < visibleCount; idx++)
             {
-                var custObj = unserved[idx];
+                var custObj = counterActive[idx];
                 float cx = 10f + _safeLeft + seatW * (idx + 0.5f);
 
                 int pips = 0;
@@ -829,7 +830,7 @@ namespace BistroSort.UI
             };
         }
 
-        private void RefreshBoardVisuals()
+        private void RefreshBoardVisuals(bool snapCustomerPositions = false)
         {
             _layout = ComputeLayout();
 
@@ -867,6 +868,18 @@ namespace BistroSort.UI
             }
 
             // Customers (always rendered BEHIND OakShelf & WaveBadge)
+            var prevXById = new Dictionary<int, float>();
+            if (!snapCustomerPositions)
+            {
+                for (int i = 0; i < _customerPool.Count; i++)
+                {
+                    if (_customerPool[i].gameObject.activeSelf && _customerPool[i].BoundCustomerId >= 0)
+                    {
+                        prevXById[_customerPool[i].BoundCustomerId] = _customerPool[i].CurrentCx;
+                    }
+                }
+            }
+
             while (_customerPool.Count < _layout.Customers.Count)
             {
                 var rt = BistroUiFactory.CreateRect($"Customer_{_customerPool.Count}", _counterLayer);
@@ -882,7 +895,25 @@ namespace BistroSort.UI
                 if (active)
                 {
                     var cs = _layout.Customers[i];
-                    _customerPool[i].Bind(cs.Order, cs.X, cs.LocalY, cs.SeatW, cs.Pips, false);
+                    float startX;
+                    if (snapCustomerPositions)
+                    {
+                        startX = cs.X;
+                    }
+                    else if (prevXById.TryGetValue(cs.Order.Id, out float oldX))
+                    {
+                        startX = oldX;
+                    }
+                    else
+                    {
+                        // New wave customer slides smoothly in from the right edge of the counter
+                        startX = Mathf.Min(_frameW + 30f, cs.X + 75f);
+                    }
+                    _customerPool[i].Bind(cs.Order, cs.X, cs.LocalY, cs.SeatW, cs.Pips, startX);
+                }
+                else
+                {
+                    _customerPool[i].ResetPositionTracking();
                 }
             }
             _oakShelfRt.SetAsLastSibling();
@@ -1053,7 +1084,9 @@ namespace BistroSort.UI
                 {
                     var cs = currentLayout.Customers[custSlotIdx];
                     cs.Order.Served = true;
-                    SpawnHappyCustomer(cs.Order.CustomerPresetIndex, orderDish.Value, cs.X, cs.LocalY, cs.WorldY);
+                    cs.Order.ExitDuration = 0.75f;
+                    cs.Order.ExitTimer = 0.75f;
+                    SpawnCustomerHearts(cs.X, cs.WorldY);
                 }
                 else
                 {
@@ -1144,7 +1177,7 @@ namespace BistroSort.UI
 
         private IEnumerator TriggerVictoryDelayed()
         {
-            yield return new WaitForSeconds(0.55f);
+            yield return new WaitForSeconds(0.78f);
             if (!_levelFailed && CountRemainingOrders() == 0 && _modals.CurrentModal == BistroModalController.ModalType.None)
             {
                 _audio.PlayVictory();
@@ -1212,7 +1245,8 @@ namespace BistroSort.UI
             _hint = null;
             _modals.Hide();
             _audio.PlayUndo();
-            RefreshBoardVisuals();
+            for (int i = 0; i < _customerPool.Count; i++) _customerPool[i].ResetPositionTracking();
+            RefreshBoardVisuals(snapCustomerPositions: true);
         }
 
         private void HandleHint()
@@ -1506,23 +1540,8 @@ namespace BistroSort.UI
             _toastRt.gameObject.SetActive(true);
         }
 
-        private void SpawnHappyCustomer(int presetIndex, DishType dish, float x, float localY, float worldY)
+        private void SpawnCustomerHearts(float x, float worldY)
         {
-            var rt = BistroUiFactory.CreateRect("HappyCustomer", _counterLayer);
-            rt.SetAsFirstSibling();
-            var cv = rt.gameObject.AddComponent<BistroCustomerView>();
-            cv.Initialize(_sprites);
-            cv.Bind(new CustomerOrderState { Id = 99, CustomerPresetIndex = presetIndex, Dish = dish }, x, localY, 84f, 4, true);
-
-            _oakShelfRt.SetAsLastSibling();
-            _waveBadge.SetAsLastSibling();
-
-            _happyCustomers.Add(new HappyCustomerAnim
-            {
-                View = cv,
-                Timer = 0.75f
-            });
-
             // Heart burst above happy customer
             Color[] heartColors = { BistroUiFactory.Hex("#F43F5E"), BistroUiFactory.Hex("#EC4899"), BistroUiFactory.Hex("#FB7185") };
             for (int i = 0; i < 6; i++)
@@ -1721,18 +1740,27 @@ namespace BistroSort.UI
                 RefreshBoardVisuals();
             }
 
-            // Customers & Trays frame animations + Customer Patience Timers
+            // Customers & Trays frame animations + Customer Patience Timers + In-Seat Exit Timers
             bool timersActive = !_levelFailed && _modals.CurrentModal == BistroModalController.ModalType.None && CountRemainingOrders() > 0;
             float minUrgentRemaining = float.MaxValue;
             CustomerOrderState timedOutOrder = null;
             CustomerSlotLayout timedOutSlot = default;
+            bool anyCustomerFinishedExit = false;
 
             for (int i = 0; i < _layout.Customers.Count && i < _customerPool.Count; i++)
             {
                 var slot = _layout.Customers[i];
                 var order = slot.Order;
 
-                if (timersActive && !order.Served && order.MaxTime > 0f)
+                if (order.Served && order.ExitTimer > 0f)
+                {
+                    order.ExitTimer = Mathf.Max(0f, order.ExitTimer - dt);
+                    if (order.ExitTimer <= 0f)
+                    {
+                        anyCustomerFinishedExit = true;
+                    }
+                }
+                else if (timersActive && !order.Served && order.MaxTime > 0f)
                 {
                     order.TimeRemaining = Mathf.Max(0f, order.TimeRemaining - dt);
                     _customerPool[i].UpdateTimerDisplay(order.TimeRemaining, order.MaxTime);
@@ -1747,7 +1775,12 @@ namespace BistroSort.UI
                     }
                 }
 
-                _customerPool[i].TickAnimation(_time);
+                _customerPool[i].TickAnimation(dt, _time, order.ExitTimer);
+            }
+
+            if (anyCustomerFinishedExit)
+            {
+                RefreshBoardVisuals();
             }
 
             if (timedOutOrder != null)
@@ -1827,19 +1860,6 @@ namespace BistroSort.UI
                 {
                     foreach (var item in fo.Items) Destroy(item.img.gameObject);
                     _flyingOrders.RemoveAt(i);
-                }
-            }
-
-            // Happy Customers
-            for (int i = _happyCustomers.Count - 1; i >= 0; i--)
-            {
-                var hc = _happyCustomers[i];
-                hc.Timer -= dt;
-                hc.View.TickAnimation(_time);
-                if (hc.Timer <= 0f)
-                {
-                    Destroy(hc.View.gameObject);
-                    _happyCustomers.RemoveAt(i);
                 }
             }
 
