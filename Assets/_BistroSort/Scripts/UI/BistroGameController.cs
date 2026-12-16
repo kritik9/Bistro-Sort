@@ -71,6 +71,7 @@ namespace BistroSort.UI
         private sealed class FlyingOrderAnim
         {
             public DishType Dish;
+            public int TargetCustomerId;
             public List<(DishType dish, Vector2 startPos, Image img)> Items;
             public Vector2 TargetPos;
             public float Progress;
@@ -1053,10 +1054,23 @@ namespace BistroSort.UI
             {
                 var dishTheme = BistroCatalog.Dishes[orderDish.Value];
                 var currentLayout = ComputeLayout();
-                int custSlotIdx = currentLayout.Customers.FindIndex(cs => cs.Order.Dish == orderDish.Value);
+                int custSlotIdx = currentLayout.Customers.FindIndex(cs => !cs.Order.Served && cs.Order.Dish == orderDish.Value);
                 bool hasCustSlot = custSlotIdx >= 0;
+                int targetCustomerId = hasCustSlot ? currentLayout.Customers[custSlotIdx].Order.Id : -1;
+                float liveCustomerX = hasCustSlot ? currentLayout.Customers[custSlotIdx].X : _frameW * 0.5f;
+                if (hasCustSlot)
+                {
+                    for (int pIdx = 0; pIdx < _customerPool.Count; pIdx++)
+                    {
+                        if (_customerPool[pIdx].gameObject.activeSelf && _customerPool[pIdx].BoundCustomerId == targetCustomerId)
+                        {
+                            liveCustomerX = _customerPool[pIdx].CurrentCx;
+                            break;
+                        }
+                    }
+                }
                 Vector2 targetPos = hasCustSlot
-                    ? new Vector2(currentLayout.Customers[custSlotIdx].X, currentLayout.Customers[custSlotIdx].WorldY - 12f)
+                    ? new Vector2(liveCustomerX, currentLayout.Customers[custSlotIdx].WorldY - 12f)
                     : new Vector2(_frameW * 0.5f, _safeTop + 95f);
 
                 var flyingItems = new List<(DishType, Vector2, Image)>(dstTray.Items.Count);
@@ -1072,6 +1086,7 @@ namespace BistroSort.UI
                 _flyingOrders.Add(new FlyingOrderAnim
                 {
                     Dish = orderDish.Value,
+                    TargetCustomerId = targetCustomerId,
                     Items = flyingItems,
                     TargetPos = targetPos,
                     Progress = 0f
@@ -1086,7 +1101,7 @@ namespace BistroSort.UI
                     cs.Order.Served = true;
                     cs.Order.ExitDuration = 0.75f;
                     cs.Order.ExitTimer = 0.75f;
-                    SpawnCustomerHearts(cs.X, cs.WorldY);
+                    SpawnCustomerHearts(liveCustomerX, cs.WorldY);
                 }
                 else
                 {
@@ -1829,10 +1844,22 @@ namespace BistroSort.UI
                 }
             }
 
-            // Flying Orders + Sparkle Trail
+            // Flying Orders + Sparkle Trail (track live customer X even during seat reflow slide)
             for (int i = _flyingOrders.Count - 1; i >= 0; i--)
             {
                 var fo = _flyingOrders[i];
+                if (fo.TargetCustomerId >= 0)
+                {
+                    for (int pIdx = 0; pIdx < _customerPool.Count; pIdx++)
+                    {
+                        var cv = _customerPool[pIdx];
+                        if (cv.gameObject.activeSelf && cv.BoundCustomerId == fo.TargetCustomerId)
+                        {
+                            fo.TargetPos = new Vector2(cv.CurrentCx, fo.TargetPos.y);
+                            break;
+                        }
+                    }
+                }
                 fo.Progress += dt * 2.35f;
                 fo.TrailAccum += dt;
                 float ease = 1f - Mathf.Pow(1f - Mathf.Clamp01(fo.Progress), 3f);

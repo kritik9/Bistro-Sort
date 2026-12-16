@@ -57,6 +57,8 @@ namespace BistroSort.Editor
             PlayerSettings.defaultScreenWidth = 450;
             PlayerSettings.defaultScreenHeight = 800;
 
+            BistroAppIconSetup.ApplyAppIcon(logResult: false);
+
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
             Debug.Log("Bistro Sort: Gameplay scene and portrait settings configured.");
